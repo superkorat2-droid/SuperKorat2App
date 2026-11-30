@@ -31,7 +31,7 @@ async function fetchUsers() {
   loading.value = true
   const { data } = await supabase
     .from('profiles')
-    .select('id, full_name, email, role, position, phone, school_name, is_approved, is_active, can_publish_supervision, can_manage_all_supervision, can_manage_documents, can_manage_awards, can_manage_videos, can_manage_nithet_plan, can_approve_nithet, created_at, last_login_at')
+    .select('id, full_name, email, role, position, phone, school_name, is_approved, is_active, can_publish_supervision, can_manage_all_supervision, can_manage_documents, can_manage_awards, can_manage_videos, can_manage_nithet_plan, can_approve_nithet, can_manage_phonebook, created_at, last_login_at')
     .order('created_at', { ascending: false })
   users.value  = data || []
   loading.value = false
@@ -76,6 +76,7 @@ async function saveUser() {
       can_manage_videos:        editUser.value.can_manage_videos || false,
       can_manage_nithet_plan:   editUser.value.can_manage_nithet_plan || false,
       can_approve_nithet:       editUser.value.can_approve_nithet || false,
+      can_manage_phonebook:     editUser.value.can_manage_phonebook || false,
     }).eq('id', editUser.value.id)
     if (error) { Swal.fire({ icon:'error', title:'ผิดพลาด', text: error.message }); saving.value = false; return }
   }
@@ -321,6 +322,16 @@ function formatDate(iso) {
                 <div>
                   <p class="text-sm font-medium text-slate-700">สิทธิ์ธุรการ (จัดการงานเอกสาร)</p>
                   <p class="text-xs text-slate-400">เปิดให้มอบหมาย/ติดตาม/ปิดงานเอกสารในระบบธุรการได้</p>
+                </div>
+              </label>
+            </div>
+            <!-- ผู้ดูแลสมุดโทรศัพท์ผู้บริหาร (migration 105 · is_phonebook_manager()) -->
+            <div class="pt-2 border-t border-slate-100">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input v-model="editUser.can_manage_phonebook" type="checkbox" class="w-4 h-4 accent-indigo-600"/>
+                <div>
+                  <p class="text-sm font-medium text-slate-700">จัดการสมุดโทรศัพท์ผู้บริหาร</p>
+                  <p class="text-xs text-slate-400">เพิ่ม/แก้ชื่อ ตำแหน่ง เบอร์ ย้ายโรงเรียน และลบผู้บริหารได้ (ทุกการแก้ไขถูกบันทึกประวัติ)</p>
                 </div>
               </label>
             </div>
