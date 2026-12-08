@@ -58,9 +58,11 @@ async function load() {
   const { data, error } = await supabase
     .from('supervision_forms').select('*').order('created_at', { ascending: false })
   let list = data || []
-  if (!isAdmin.value || myFormsOnly.value) {
-    list = list.filter(f => f.created_by === currentUserId.value || f.responsible_ids?.includes(currentUserId.value))
-  }
+  // ของฉัน = สร้างเอง/มีชื่อเป็นผู้รับผิดชอบ · ทั้งหมด (คนที่ไม่ใช่แอดมิน) = ของฉัน + แบบที่เผยแพร่/ปิดแล้วของคนอื่น
+  // ให้ ศน. เข้าดูผลภาพรวมได้ (อ่านคำตอบได้อยู่แล้วตาม RLS "staff read") แต่แก้/ลบแบบของคนอื่นไม่ได้
+  const mine = f => f.created_by === currentUserId.value || f.responsible_ids?.includes(currentUserId.value)
+  if (myFormsOnly.value) list = list.filter(mine)
+  else if (!isAdmin.value) list = list.filter(f => mine(f) || f.status !== 'draft')
   if (!error) forms.value = list
   loading.value = false
 }
@@ -198,6 +200,10 @@ async function resetHomeOrder() {
 const dateEdit   = ref(null)   // { form, open_at, deadline } ค่าในช่อง datetime-local
 const dateSaving = ref(false)
 function canEditDates(form) { return isAdmin.value || form.created_by === currentUserId.value }
+// แก้แบบ/เปลี่ยนสถานะ/ลบ — ตรงกับ can_manage_supervision_form() (แอดมิน/ผู้ดูแลทั้งหมด/ผู้สร้าง/ผู้รับผิดชอบ)
+function canManage(form) {
+  return isAdmin.value || form.created_by === currentUserId.value || !!form.responsible_ids?.includes(currentUserId.value)
+}
 function openDateEdit(form) {
   dateEdit.value = { form, open_at: toLocalInput(form.open_at), deadline: toLocalInput(form.deadline) }
 }
@@ -277,8 +283,8 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- Admin tabs: ของฉัน / ทั้งหมด -->
-    <div v-if="isAdmin" class="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit">
+    <!-- แท็บ ของฉัน / ทั้งหมด (คนที่ไม่ใช่แอดมิน: ทั้งหมด = แบบที่เผยแพร่แล้ว ดูผลได้อย่างเดียว) -->
+    <div class="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit">
       <button @click="myFormsOnly = false; load()"
         :class="['px-4 py-1.5 text-sm font-bold rounded-lg transition-colors',
           !myFormsOnly ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700']">
@@ -396,14 +402,14 @@ onMounted(async () => {
             </button>
 
             <!-- Edit -->
-            <button @click="router.push(`/dashboard/supervision/${form.id}/edit`)"
+            <button v-if="canManage(form)" @click="router.push(`/dashboard/supervision/${form.id}/edit`)"
               class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-slate-100 text-slate-600 rounded-xl hover:bg-slate-200 transition-colors">
               <SvgIcon name="wrench" class="w-3.5 h-3.5"/>
               แก้ไข
             </button>
 
             <!-- Status toggle -->
-            <div class="relative group">
+            <div v-if="canManage(form)" class="relative group">
               <button class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-slate-100 text-slate-600 rounded-xl hover:bg-slate-200 transition-colors">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
@@ -422,7 +428,7 @@ onMounted(async () => {
             </div>
 
             <!-- Delete -->
-            <button @click="deleteForm(form)"
+            <button v-if="canManage(form)" @click="deleteForm(form)"
               class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-slate-50 text-slate-400 rounded-xl hover:text-red-500 hover:bg-red-50 transition-colors">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
@@ -458,18 +464,18 @@ onMounted(async () => {
               class="flex flex-col items-center gap-1 py-3 rounded-2xl bg-slate-100 text-slate-600 text-xs font-bold">
               <span class="text-lg leading-5">📅</span>ปรับวัน
             </button>
-            <button @click="runAction(f => router.push(`/dashboard/supervision/${f.id}/edit`))" type="button"
+            <button v-if="canManage(actionForm)" @click="runAction(f => router.push(`/dashboard/supervision/${f.id}/edit`))" type="button"
               class="flex flex-col items-center gap-1 py-3 rounded-2xl bg-slate-100 text-slate-600 text-xs font-bold">
               <SvgIcon name="wrench" class="w-5 h-5"/>แก้ไข
             </button>
-            <button @click="runAction(deleteForm)" type="button"
+            <button v-if="canManage(actionForm)" @click="runAction(deleteForm)" type="button"
               class="flex flex-col items-center gap-1 py-3 rounded-2xl bg-red-50 text-red-500 text-xs font-bold">
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
               </svg>ลบ
             </button>
           </div>
-          <div>
+          <div v-if="canManage(actionForm)">
             <p class="text-xs font-bold text-slate-500 mb-1.5 px-1">สถานะ</p>
             <div class="grid grid-cols-3 gap-2">
               <button v-for="st in ['draft','published','closed']" :key="st" type="button"

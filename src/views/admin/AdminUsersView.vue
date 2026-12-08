@@ -25,7 +25,45 @@ const roles = [
 const roleColor = { super_admin:'bg-red-100 text-red-700', admin:'bg-purple-100 text-purple-700', supervisor:'bg-blue-100 text-blue-700', staff:'bg-indigo-100 text-indigo-700', school:'bg-emerald-100 text-emerald-700', teacher:'bg-amber-100 text-amber-700' }
 const roleLabel = { super_admin:'ผู้ดูแลสูงสุด', admin:'ผู้ดูแลระบบ', supervisor:'ศน.', staff:'เจ้าหน้าที่', school:'โรงเรียน', teacher:'ครู' }
 
-onMounted(fetchUsers)
+onMounted(() => { fetchUsers(); fetchSchoolGroups() })
+
+// ─── ศูนย์เครือข่ายที่ ศน. ดูแล (supervisor_school_groups — migration 0106) ─────
+// ศน. แก้คำตอบ/ปลดล็อกแบบนิเทศของโรงเรียนในศูนย์เหล่านี้ได้ · แอดมินเท่านั้นที่เขียนตารางนี้ได้ (RLS)
+const schoolGroupsByDistrict = ref([])   // [{ district, groups: [...] }]
+const editGroups     = ref([])           // ศูนย์ที่ติ๊กอยู่ในโมดัล
+const originalGroups = ref([])
+async function fetchSchoolGroups() {
+  const { data } = await supabase.from('schools').select('district, school_group').eq('is_active', true)
+  const map = {}
+  for (const r of data || []) {
+    if (!r.school_group) continue
+    ;(map[r.district || '-'] ||= new Set()).add(r.school_group)
+  }
+  schoolGroupsByDistrict.value = Object.keys(map).sort((a, b) => a.localeCompare(b, 'th'))
+    .map(d => ({ district: d, groups: [...map[d]].sort((a, b) => a.localeCompare(b, 'th')) }))
+}
+async function loadUserGroups(id) {
+  editGroups.value = []; originalGroups.value = []
+  if (!id) return
+  const { data } = await supabase.from('supervisor_school_groups').select('school_group').eq('profile_id', id)
+  originalGroups.value = (data || []).map(r => r.school_group)
+  editGroups.value = [...originalGroups.value]
+}
+async function saveUserGroups(id) {
+  // ไม่ใช่ ศน. แล้ว → ล้างศูนย์ทิ้ง (สิทธิ์ใน DB ก็เช็ก role อยู่แล้ว แต่ไม่ให้ค้าง)
+  const want = editUser.value.role === 'supervisor' ? editGroups.value : []
+  const add = want.filter(g => !originalGroups.value.includes(g))
+  const del = originalGroups.value.filter(g => !want.includes(g))
+  if (add.length) {
+    const { error } = await supabase.from('supervisor_school_groups').insert(add.map(g => ({ profile_id: id, school_group: g })))
+    if (error) return error
+  }
+  if (del.length) {
+    const { error } = await supabase.from('supervisor_school_groups').delete().eq('profile_id', id).in('school_group', del)
+    if (error) return error
+  }
+  return null
+}
 
 async function fetchUsers() {
   loading.value = true
@@ -56,6 +94,7 @@ function openEdit(user = null) {
     ? { ...user }
     : { full_name: '', email: '', role: 'teacher', position: '', phone: '', school_name: '', is_approved: true, is_active: true }
   showModal.value = true
+  loadUserGroups(user?.id)
 }
 
 async function saveUser() {
@@ -79,6 +118,8 @@ async function saveUser() {
       can_manage_phonebook:     editUser.value.can_manage_phonebook || false,
     }).eq('id', editUser.value.id)
     if (error) { Swal.fire({ icon:'error', title:'ผิดพลาด', text: error.message }); saving.value = false; return }
+    const gErr = await saveUserGroups(editUser.value.id)
+    if (gErr) { Swal.fire({ icon:'error', title:'บันทึกศูนย์ที่ดูแลไม่สำเร็จ', text: gErr.message }); saving.value = false; return }
   }
   saving.value = false
   showModal.value = false
@@ -314,6 +355,25 @@ function formatDate(iso) {
                   <p class="text-xs text-slate-400">เห็นและแก้ไขแบบนิเทศของทุกคนได้เหมือนแอดมิน (เฉพาะเมนูแบบนิเทศ)</p>
                 </div>
               </label>
+            </div>
+            <!-- ศูนย์เครือข่ายที่ดูแล (เฉพาะ ศน. · migration 0106) -->
+            <div v-if="editUser.role === 'supervisor' && editUser.id" class="pt-2 border-t border-slate-100">
+              <p class="text-sm font-medium text-slate-700">ศูนย์เครือข่ายที่ดูแล
+                <span class="text-xs font-normal text-slate-400">({{ editGroups.length }} ศูนย์)</span></p>
+              <p class="text-xs text-slate-400 mb-2">ดูผลแบบนิเทศของศูนย์ตัวเองเป็นค่าเริ่มต้น แก้คำตอบ และปลดล็อกให้โรงเรียนในศูนย์ส่งใหม่ได้</p>
+              <div class="space-y-2 max-h-56 overflow-y-auto pr-1">
+                <div v-for="d in schoolGroupsByDistrict" :key="d.district">
+                  <p class="text-[11px] font-bold text-slate-500 mb-1">อ.{{ d.district }}</p>
+                  <div class="flex flex-wrap gap-1.5">
+                    <label v-for="g in d.groups" :key="g"
+                      :class="['flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs cursor-pointer transition-colors',
+                        editGroups.includes(g) ? 'border-indigo-400 bg-indigo-50 text-indigo-700 font-bold' : 'border-slate-200 text-slate-600 hover:bg-slate-50']">
+                      <input v-model="editGroups" :value="g" type="checkbox" class="w-3.5 h-3.5 accent-indigo-600"/>
+                      {{ g }}
+                    </label>
+                  </div>
+                </div>
+              </div>
             </div>
             <!-- Document/registrar permission -->
             <div class="pt-2 border-t border-slate-100">

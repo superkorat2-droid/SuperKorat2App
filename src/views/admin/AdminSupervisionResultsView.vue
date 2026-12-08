@@ -24,20 +24,34 @@ const schoolsById = computed(() => Object.fromEntries(allSchools.value.map(s => 
 // แบบบุคคล: กรองด้วยโรงเรียนที่ผู้ตอบเลือก (ผู้ตอบที่ไม่เลือกโรงเรียนจะถูกซ่อนเมื่อเปิดตัวกรอง)
 const filterDistrict = ref('')
 const filterGroup    = ref('')
-const isFiltered = computed(() => !!(filterDistrict.value || filterGroup.value))
+// "ศูนย์ของฉัน" = ศูนย์ที่แอดมินมอบให้ ศน. คนนี้ดูแล (supervisor_school_groups — migration 0106)
+// เปิดอยู่เป็นค่าเริ่มต้นถ้ามีศูนย์ · กด "ทั้งเขต" เพื่อดูภาพรวม
+const myGroups   = ref([])
+const filterMine = ref(false)
+const isFiltered = computed(() => !!(filterDistrict.value || filterGroup.value || filterMine.value))
 function matchSchool(s) {
   if (!s) return !isFiltered.value
   return (!filterDistrict.value || s.district === filterDistrict.value)
       && (!filterGroup.value || s.school_group === filterGroup.value)
+      && (!filterMine.value || myGroups.value.includes(s.school_group))
 }
 const responses = computed(() => allResponses.value.filter(r => matchSchool(schoolsById.value[r.school_id])))
 const hiddenByFilter = computed(() => allResponses.value.length - responses.value.length)
-const filterLabel = computed(() => [filterDistrict.value && `อ.${filterDistrict.value}`, filterGroup.value].filter(Boolean).join(' · '))
-function clearFilters() { filterDistrict.value = ''; filterGroup.value = '' }
+const filterLabel = computed(() => [filterMine.value && 'ศูนย์ของฉัน', filterDistrict.value && `อ.${filterDistrict.value}`, filterGroup.value].filter(Boolean).join(' · '))
+function clearFilters() { filterDistrict.value = ''; filterGroup.value = ''; filterMine.value = false }
+function setMine(v) { filterMine.value = v; filterDistrict.value = ''; filterGroup.value = '' }
 let realtimeChannel = null
 
-// ─── แก้คำตอบ (เฉพาะแอดมิน / ผู้สร้างแบบ / ผู้รับผิดชอบรายบุคคล — RLS ตรวจซ้ำอีกชั้น) ─────
+// ─── แก้คำตอบ/ปลดล็อก — RLS ตรวจซ้ำอีกชั้น (migration 0106) ─────────────────────
+// canEditAnswers = จัดการทั้งแบบได้ (แอดมิน/ผู้ดูแลทั้งหมด/ผู้สร้าง/ผู้รับผิดชอบแบบ)
+// canEditRow(r)  = จัดการแบบได้ หรือ โรงเรียนของคำตอบอยู่ในศูนย์ที่ตัวเองดูแล
 const canEditAnswers = ref(false)
+function canEditRow(r) {
+  if (canEditAnswers.value) return true
+  const g = schoolsById.value[r?.school_id]?.school_group
+  return !!g && myGroups.value.includes(g)
+}
+const canEditAny = computed(() => canEditAnswers.value || myGroups.value.length > 0)
 const editingResponse = ref(null)
 const editorNames = ref({})   // profile id → ชื่อ สำหรับป้าย "แก้ไขโดย"
 function respondentLabel(r) {
@@ -142,8 +156,14 @@ function subscribeRealtime() {
 onMounted(async () => {
   await load()
   subscribeRealtime()
-  const { data } = await supabase.rpc('can_manage_supervision_form', { p_form_id: formId.value })
+  const { data: { user } } = await supabase.auth.getUser()
+  const [{ data }, { data: grp }] = await Promise.all([
+    supabase.rpc('can_manage_supervision_form', { p_form_id: formId.value }),
+    supabase.from('supervisor_school_groups').select('school_group').eq('profile_id', user?.id),
+  ])
   canEditAnswers.value = data === true
+  myGroups.value = (grp || []).map(g => g.school_group)
+  if (myGroups.value.length) filterMine.value = true
 })
 
 onUnmounted(() => {
@@ -441,7 +461,7 @@ function formatDate(d) {
         <p v-if="form" class="text-slate-500 text-sm mt-0.5">{{ form.title }}</p>
       </div>
       <div class="flex gap-2">
-        <button @click="router.push(`/dashboard/supervision/${formId}/edit`)"
+        <button v-if="canEditAnswers" @click="router.push(`/dashboard/supervision/${formId}/edit`)"
           class="flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold bg-slate-100 text-slate-600 rounded-2xl hover:bg-slate-200 transition-colors">
           <SvgIcon name="wrench" class="w-4 h-4"/>
           แก้ไขแบบ
@@ -462,12 +482,22 @@ function formatDate(d) {
       <!-- ตัวกรอง อำเภอ / ศูนย์เครือข่าย -->
       <div class="glass-card px-4 py-3 flex flex-wrap items-center gap-2">
         <span class="text-xs font-bold text-slate-500">กรองผล:</span>
-        <select v-model="filterDistrict" @change="filterGroup = ''"
+        <div v-if="myGroups.length" class="flex gap-1 bg-slate-100 p-0.5 rounded-xl">
+          <button @click="setMine(true)" type="button" :title="myGroups.join(', ')"
+            :class="['px-3 py-1 text-xs font-bold rounded-lg transition-colors', filterMine ? 'bg-white text-primary shadow-sm' : 'text-slate-500 hover:text-slate-700']">
+            ศูนย์ของฉัน ({{ myGroups.length }})
+          </button>
+          <button @click="setMine(false)" type="button"
+            :class="['px-3 py-1 text-xs font-bold rounded-lg transition-colors', !filterMine ? 'bg-white text-primary shadow-sm' : 'text-slate-500 hover:text-slate-700']">
+            ทั้งเขต
+          </button>
+        </div>
+        <select v-model="filterDistrict" @change="filterGroup = ''; filterMine = false"
           class="px-3 py-1.5 border border-slate-200 rounded-xl text-sm bg-white/70 focus:outline-none focus:border-primary">
           <option value="">ทุกอำเภอ</option>
           <option v-for="d in districtOptions" :key="d" :value="d">อ.{{ d }}</option>
         </select>
-        <select v-model="filterGroup"
+        <select v-model="filterGroup" @change="filterMine = false"
           class="px-3 py-1.5 border border-slate-200 rounded-xl text-sm bg-white/70 focus:outline-none focus:border-primary">
           <option value="">ทุกศูนย์เครือข่าย</option>
           <option v-for="g in groupOptions" :key="g" :value="g">{{ g }}</option>
@@ -630,7 +660,7 @@ function formatDate(d) {
         <div class="glass-card p-5">
           <h3 class="font-bold text-slate-700 mb-3">
             คะแนนราย{{ isIndividual ? 'ผู้ตอบ' : 'โรงเรียน' }}
-            <span class="text-xs font-normal text-slate-400 ml-1">คลิกหัวคอลัมน์เพื่อเรียง{{ canEditAnswers ? ' · คลิกแถวเพื่อดูคำตอบ' : '' }}</span>
+            <span class="text-xs font-normal text-slate-400 ml-1">คลิกหัวคอลัมน์เพื่อเรียง{{ canEditAny ? ' · คลิกแถวเพื่อดูคำตอบ' : '' }}</span>
           </h3>
           <div class="overflow-x-auto max-h-[28rem] overflow-y-auto">
             <table class="w-full text-xs">
@@ -653,8 +683,8 @@ function formatDate(d) {
               </thead>
               <tbody>
                 <tr v-for="(x, i) in schoolScores" :key="x.r.id"
-                  @click="canEditAnswers && (editingResponse = x.r)"
-                  :class="['border-b border-slate-50', canEditAnswers ? 'hover:bg-slate-50 cursor-pointer' : '']">
+                  @click="canEditRow(x.r) && (editingResponse = x.r)"
+                  :class="['border-b border-slate-50', canEditRow(x.r) ? 'hover:bg-slate-50 cursor-pointer' : '']">
                   <td class="py-2 pr-3 text-slate-400">{{ i + 1 }}</td>
                   <td class="py-2 pr-3 font-medium text-slate-700">{{ x.name }}</td>
                   <td v-if="!isIndividual" class="py-2 pr-3 text-slate-500">{{ x.group }}</td>
@@ -929,7 +959,7 @@ function formatDate(d) {
                 </th>
                 <th v-if="form?.respondent_type === 'individual'" class="pb-2 font-medium pr-4">ข้อมูลเพิ่มเติม</th>
                 <th class="pb-2 font-medium">วันที่ส่ง</th>
-                <th v-if="canEditAnswers" class="pb-2 font-medium text-right">คำตอบ</th>
+                <th v-if="canEditAny" class="pb-2 font-medium text-right">คำตอบ</th>
               </tr>
             </thead>
             <tbody>
@@ -959,8 +989,8 @@ function formatDate(d) {
                     ✎ แก้ไขโดยผู้ดูแล{{ editorNames[r.edited_by] ? ` (${editorNames[r.edited_by]})` : '' }}
                   </span>
                 </td>
-                <td v-if="canEditAnswers" class="py-2 text-right">
-                  <div class="flex justify-end gap-1.5">
+                <td v-if="canEditAny" class="py-2 text-right">
+                  <div v-if="canEditRow(r)" class="flex justify-end gap-1.5">
                     <button @click="editingResponse = r" type="button"
                       class="px-2.5 py-1 text-[11px] font-bold bg-primary/10 text-primary rounded-lg hover:bg-primary/20 whitespace-nowrap">
                       ดู / แก้คำตอบ
@@ -993,10 +1023,10 @@ function formatDate(d) {
               ส่งเดิม {{ formatDate(r.submitted_at) }}
               <template v-if="r.edited_at"> · ปลดล็อก {{ formatDate(r.edited_at) }}{{ editorNames[r.edited_by] ? ` โดย ${editorNames[r.edited_by]}` : '' }}</template>
             </span>
-            <button @click="editingResponse = r" type="button"
+            <button v-if="canEditRow(r)" @click="editingResponse = r" type="button"
               class="px-2.5 py-1 text-[11px] font-bold bg-slate-100 text-slate-600 rounded-lg hover:bg-slate-200">ดูคำตอบเดิม</button>
             <span v-if="hasResubmitted(r)" class="px-2.5 py-1 text-[11px] font-bold bg-emerald-50 text-emerald-700 rounded-lg">✓ ส่งใหม่แล้ว</span>
-            <button v-else-if="canEditAnswers" @click="restoreResponse(r)" type="button"
+            <button v-else-if="canEditRow(r)" @click="restoreResponse(r)" type="button"
               class="px-2.5 py-1 text-[11px] font-bold bg-primary/10 text-primary rounded-lg hover:bg-primary/20">คืนสถานะส่งแล้ว</button>
           </div>
         </div>

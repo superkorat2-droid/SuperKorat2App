@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '../supabase'
 import { useAreaConfig, DEFAULT_HOME_SECTIONS } from '../composables/useAreaConfig'
@@ -24,6 +24,8 @@ import EventDetailModal from '../components/calendar/EventDetailModal.vue'
 import { useHolidays } from '../composables/useHolidays'
 import { getBgStyle as getBgStyleRaw, bgTextClass } from '../composables/useBgStyle'
 import { hasNoEligible } from '../composables/useNtParser'
+// โหลดเมื่อกด "ดูสถานะโรงเรียน" เท่านั้น — index.js ใกล้เพดาน PWA 2 MiB
+const SupervisionStatusPanel = defineAsyncComponent(() => import('../components/supervision/SupervisionStatusPanel.vue'))
 
 const router = useRouter()
 
@@ -1055,40 +1057,7 @@ const stats = [
                   leave-to-class="opacity-0">
                   <div v-if="expandedStatus === form.id && supervisionStatus[form.id]"
                     class="border-t border-white/60 px-5 py-4 bg-white/40">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <!-- ส่งแล้ว -->
-                      <div>
-                        <p class="text-xs font-bold text-emerald-600 mb-2 flex items-center gap-1.5">
-                          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/>
-                          </svg>
-                          ดำเนินการแล้ว ({{ supervisionStatus[form.id].responded }})
-                        </p>
-                        <div class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
-                          <span v-for="s in supervisionStatus[form.id].responded_schools" :key="s.id"
-                            class="text-xs bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-lg">
-                            {{ s.name }}
-                          </span>
-                          <span v-if="!supervisionStatus[form.id].responded_schools?.length" class="text-xs text-slate-400">ยังไม่มี</span>
-                        </div>
-                      </div>
-                      <!-- ยังไม่ส่ง -->
-                      <div>
-                        <p class="text-xs font-bold text-amber-600 mb-2 flex items-center gap-1.5">
-                          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                          </svg>
-                          ยังไม่ดำเนินการ ({{ supervisionStatus[form.id].pending_schools?.length || 0 }})
-                        </p>
-                        <div class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
-                          <span v-for="s in supervisionStatus[form.id].pending_schools" :key="s.id"
-                            class="text-xs bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-lg">
-                            {{ s.name }}
-                          </span>
-                          <span v-if="!supervisionStatus[form.id].pending_schools?.length" class="text-xs text-slate-400">ทุกโรงเรียนดำเนินการแล้ว ✓</span>
-                        </div>
-                      </div>
-                    </div>
+                    <SupervisionStatusPanel :status="supervisionStatus[form.id]"/>
                   </div>
                 </Transition>
               </div>
