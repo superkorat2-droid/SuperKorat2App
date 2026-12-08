@@ -235,7 +235,9 @@ function iconKey(to) {
 
     <!-- ── Sidebar ────────────────────────────────────────────────── -->
     <aside :class="[
-      'fixed inset-y-0 left-0 z-30 flex flex-col transition-all duration-300 ease-in-out',
+      // เริ่มใต้ navbar ของเว็บ (App.vue: fixed z-40 สูง 3px+58/68/80px = spacer 61/71/83px) — เดิม inset-y-0 ถูก navbar ทับหัวเมนู ~83px
+      'fixed left-0 bottom-0 top-[calc(61px+env(safe-area-inset-top))] sm:top-[calc(71px+env(safe-area-inset-top))] lg:top-[calc(83px+env(safe-area-inset-top))]',
+      'z-30 flex flex-col transition-all duration-300 ease-in-out',
       'bg-[#0c1220] text-white',
       sidebarOpen ? 'w-64' : 'w-16',
       mobileOpen  ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
@@ -259,7 +261,9 @@ function iconKey(to) {
       </div>
 
       <!-- Nav -->
-      <nav class="flex-1 overflow-y-auto py-3 scrollbar-none">
+      <!-- แถบเลื่อนต้องมองเห็นและลากได้ — เดิมซ่อน (scrollbar-none) คนใช้ทัชแพดโน้ตบุ๊กที่ไม่ได้เลื่อนสองนิ้วเลื่อนเมนูไม่ได้เลย
+           overscroll-contain: เลื่อนสุดแล้วไม่ไหลไปเลื่อนทั้งหน้า -->
+      <nav class="sidebar-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain py-3 [-webkit-overflow-scrolling:touch]">
         <template v-for="group in navGroups" :key="group.label">
           <!-- Group label -->
           <div v-if="sidebarOpen && group.label"
@@ -431,6 +435,10 @@ function iconKey(to) {
 
 <style scoped>
 .font-sarabun { font-family: 'Sarabun', sans-serif; }
-.scrollbar-none::-webkit-scrollbar { display: none; }
-.scrollbar-none { -ms-overflow-style: none; scrollbar-width: none; }
+/* แถบเลื่อนเมนูซ้าย: สีอ่อนบนพื้นเข้ม กว้างพอให้ลากด้วยทัชแพดได้ (global ::-webkit-scrollbar กว้างแค่ 4px สีเทาอ่อน) */
+.sidebar-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.28) transparent; }
+.sidebar-scroll::-webkit-scrollbar { width: 10px; }
+.sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+.sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+.sidebar-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.45); background-clip: padding-box; }
 </style>

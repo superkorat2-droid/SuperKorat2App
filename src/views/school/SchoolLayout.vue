@@ -125,7 +125,7 @@ async function logout() {
       </div>
 
       <!-- Nav -->
-      <nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+      <nav class="sidebar-scroll flex-1 min-h-0 px-3 py-4 space-y-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
         <router-link v-for="item in NAV" :key="item.to" :to="item.to"
           @click="sidebarOpen = false"
           :class="['flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-bold transition-all',
@@ -197,4 +197,10 @@ async function logout() {
 
 <style scoped>
 .font-sarabun { font-family: 'Sarabun', sans-serif; }
+/* แถบเลื่อนเมนูซ้ายให้เห็นบนพื้นสีและลากด้วยทัชแพดได้ (เหมือน AdminLayout) */
+.sidebar-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.35) transparent; }
+.sidebar-scroll::-webkit-scrollbar { width: 10px; }
+.sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+.sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.3); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+.sidebar-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.55); background-clip: padding-box; }
 </style>
